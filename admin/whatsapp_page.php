@@ -134,6 +134,30 @@ $field('fonnte_message', 'Isi Pesan', 'Variabel: <code>{name}</code> nama, <code
 	</form>
 
 	<hr>
+	<h2>Cek Template Qiscus</h2>
+	<p>Mengambil data template dari Qiscus lalu mencocokkannya dengan pengaturan yang <strong>sudah disimpan</strong> (kredensial, Channel ID, namespace, bahasa, jumlah variabel, header, tombol). Tidak mengirim pesan.</p>
+	<?php
+    $check = isset($_GET['wa_check']) ? get_transient('uniq_wa_check_'.get_current_user_id()) : false;
+if (is_array($check)) {
+    delete_transient('uniq_wa_check_'.get_current_user_id());
+    $icons = ['ok' => ['&#10004;', '#008a20'], 'error' => ['&#10008;', '#b32d2e'], 'warn' => ['!', '#996800'], 'info' => ['&#8505;', '#2271b1']]; ?>
+		<div class="notice notice-<?php echo $check['ok'] ? 'success' : 'error'; ?> inline" style="padding:8px 12px">
+			<p><strong><?php echo $check['ok'] ? 'Template cocok dengan pengaturan.' : 'Ada yang tidak cocok:'; ?></strong></p>
+			<ul style="margin-left:0">
+			<?php foreach ($check['items'] as $it) {
+			    $ic = isset($icons[$it[0]]) ? $icons[$it[0]] : $icons['info']; ?>
+				<li><span style="color:<?php echo esc_attr($ic[1]); ?>;font-weight:bold;display:inline-block;width:1.4em"><?php echo $ic[0]; ?></span><?php echo esc_html($it[1]); ?></li>
+			<?php } ?>
+			</ul>
+		</div>
+	<?php
+} ?>
+	<form method="POST" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+		<input type="hidden" name="action" value="uniq_wa_check_template">
+		<?php wp_nonce_field('uniq_wa_check_template'); ?>
+		<input type="submit" class="button" value="Cek Template Qiscus">
+	</form>
+
 	<h2>Kirim Tes</h2>
 	<p>Mengirim pesan dengan data contoh (formulir <code>TES-0001</code>, BCA, VA <code>1234567890</code>) memakai pengaturan yang <strong>sudah disimpan</strong>.</p>
 	<form method="POST" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">

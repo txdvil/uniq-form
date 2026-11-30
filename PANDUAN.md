@@ -1,4 +1,4 @@
-# UNIQ Form 1.5.0 — Panduan
+# UNIQ Form 1.5.1 — Panduan
 
 ## Pasang / update dari versi 1.3
 
@@ -38,8 +38,9 @@ No. Virtual Account: {{4}}
    - **Channel ID** WhatsApp (menu Integration → WhatsApp),
    - **Namespace**, **nama template**, dan **kode bahasa** (menu **Outbound → WhatsApp Broadcast Template** → pilih template).
 3. Di plugin: **Register Form → WhatsApp** → provider "Qiscus Omnichannel". Pilih server **Indonesia** (kecuali akun Anda di data center Malaysia), lalu isi semua kolom. Namespace **wajib** diisi.
-4. Simpan, lalu **Kirim Tes** ke nomor Anda sendiri.
-5. Pastikan **kredit Qiscus** mencukupi; tanpa kredit pesan template tidak terkirim.
+4. Simpan, lalu klik **Cek Template Qiscus**. Plugin mencocokkan pengaturan dengan template asli di Qiscus (Channel ID, namespace, bahasa, jumlah variabel, header, tombol). Perbaiki yang bertanda ✘.
+5. Setelah cocok, **Kirim Tes** ke nomor Anda sendiri.
+6. Pastikan **kredit Qiscus** mencukupi; tanpa kredit pesan template tidak terkirim.
 
 Catatan: status "Berhasil" di Riwayat berarti pesan **diterima Qiscus** (tercatat `id wamid...`). Kegagalan setelah itu (nomor tidak ber-WhatsApp, kredit habis, dll.) tidak muncul di plugin, tetapi di dashboard Qiscus / webhook. Jika tes "Berhasil" tetapi pesan tidak sampai, cek di sana.
 

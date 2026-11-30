@@ -317,6 +317,8 @@ class UniqWhatsApp
                 $parts[] = $e['error_data']['details'];
             }
             $msg = implode(' - ', array_unique($parts));
+        } elseif (isset($json['errors']['message']) && is_string($json['errors']['message'])) {
+            $msg = $json['errors']['message'];
         } elseif (! empty($json['errors']) && is_string($json['errors'])) {
             $msg = $json['errors'];
         } elseif (isset($json['error']['message'])) {
@@ -333,6 +335,7 @@ class UniqWhatsApp
             401 => 'cek App ID / Secret Key',
             403 => 'cek App ID / Secret Key / Channel ID',
             404 => 'cek Channel ID dan server (Indonesia/Malaysia)',
+            500 => 'Qiscus tidak menyebut penyebabnya; biasanya template/namespace/bahasa/jumlah variabel atau Channel ID tidak cocok. Klik "Cek Template Qiscus"',
         ];
         if (isset($hint[$code])) {
             $msg = trim($msg.' ('.$hint[$code].')');
@@ -547,6 +550,180 @@ class UniqWhatsApp
     // ------------------------------------------------------------------
     // Log
     // ------------------------------------------------------------------
+    /**
+     * Bandingkan pengaturan plugin dengan template asli di Qiscus.
+     * API: GET {server}/api/v3/admin/hsm?name=..&page=1&limit=5
+     *
+     * @return array ['ok' => bool, 'items' => [[level, text], ...]]
+     *               level: ok | warn | error | info
+     */
+    public static function qiscus_check_template()
+    {
+        $s = self::settings();
+        $items = [];
+        $add = function ($level, $text) use (&$items) {
+            $items[] = [$level, $text];
+        };
+
+        foreach (['qiscus_app_id' => 'App ID', 'qiscus_secret_key' => 'Secret Key', 'qiscus_template' => 'Nama Template'] as $k => $label) {
+            if ($s[$k] === '') {
+                $add('error', $label.' belum diisi.');
+
+                return ['ok' => false, 'items' => $items];
+            }
+        }
+
+        $url = add_query_arg([
+            'name' => rawurlencode($s['qiscus_template']),
+            'page' => 1,
+            'limit' => 5,
+        ], $s['qiscus_base_url'].'/api/v3/admin/hsm');
+
+        $res = wp_remote_get($url, [
+            'timeout' => 20,
+            'headers' => [
+                'Qiscus-App-Id' => $s['qiscus_app_id'],
+                'Qiscus-Secret-Key' => $s['qiscus_secret_key'],
+            ],
+        ]);
+        if (is_wp_error($res)) {
+            $add('error', 'Koneksi ke Qiscus gagal: '.$res->get_error_message());
+
+            return ['ok' => false, 'items' => $items];
+        }
+
+        $code = (int) wp_remote_retrieve_response_code($res);
+        $raw = (string) wp_remote_retrieve_body($res);
+        $json = json_decode($raw, true);
+        $json = is_array($json) ? $json : [];
+
+        if ($code === 401 || $code === 403) {
+            $add('error', 'App ID / Secret Key ditolak Qiscus (HTTP '.$code.'). Cek ulang di menu Settings Qiscus, dan pastikan server (Indonesia/Malaysia) benar.');
+
+            return ['ok' => false, 'items' => $items];
+        }
+        if ($code < 200 || $code >= 300) {
+            $add('error', 'Daftar template tidak bisa diambil: HTTP '.$code.' - '.self::qiscus_error($code, $json, $raw));
+
+            return ['ok' => false, 'items' => $items];
+        }
+        $add('ok', 'App ID & Secret Key diterima Qiscus.');
+
+        $templates = isset($json['data']['hsm_templates']) && is_array($json['data']['hsm_templates']) ? $json['data']['hsm_templates'] : [];
+        $tpl = null;
+        $nearby = [];
+        foreach ($templates as $t) {
+            $name = isset($t['name']) ? (string) $t['name'] : '';
+            $nearby[] = $name;
+            if ($name === $s['qiscus_template']) {
+                $tpl = $t;
+                break;
+            }
+        }
+        if (! $tpl) {
+            foreach ($templates as $t) {
+                if (strcasecmp((string) ($t['name'] ?? ''), $s['qiscus_template']) === 0) {
+                    $add('error', 'Nama template beda huruf besar/kecil. Di Qiscus: "'.$t['name'].'", di plugin: "'.$s['qiscus_template'].'".');
+
+                    return ['ok' => false, 'items' => $items];
+                }
+            }
+            $add('error', 'Template "'.$s['qiscus_template'].'" tidak ditemukan di Qiscus.'.($nearby ? ' Yang mirip: '.implode(', ', array_filter($nearby)).'.' : ''));
+
+            return ['ok' => false, 'items' => $items];
+        }
+        $add('ok', 'Template "'.$tpl['name'].'" ditemukan'.(isset($tpl['category']) ? ' (kategori '.$tpl['category'].')' : '').'.');
+
+        $ok = true;
+
+        // channel
+        $tplChannel = isset($tpl['channel_id']) ? (string) $tpl['channel_id'] : '';
+        if ($tplChannel !== '' && $tplChannel !== (string) $s['qiscus_channel_id']) {
+            $ok = false;
+            $add('error', 'Channel ID tidak cocok. Template ini milik channel '.$tplChannel.(! empty($tpl['channel_name']) ? ' ('.$tpl['channel_name'].')' : '').', sedangkan plugin memakai "'.$s['qiscus_channel_id'].'".');
+        } elseif ($tplChannel !== '') {
+            $add('ok', 'Channel ID cocok ('.$tplChannel.').');
+        }
+
+        // namespace
+        $tplNs = isset($tpl['namespace']) ? (string) $tpl['namespace'] : '';
+        if ($tplNs !== '' && $tplNs !== $s['qiscus_namespace']) {
+            $ok = false;
+            $add('error', 'Namespace tidak cocok. Di Qiscus: '.$tplNs.' (di plugin: "'.$s['qiscus_namespace'].'").');
+        } elseif ($tplNs !== '') {
+            $add('ok', 'Namespace cocok.');
+        }
+
+        // bahasa
+        $details = isset($tpl['hsm_details']) && is_array($tpl['hsm_details']) ? $tpl['hsm_details'] : [];
+        $detail = null;
+        $langs = [];
+        foreach ($details as $d) {
+            $langs[] = (string) ($d['language'] ?? '');
+            if ((string) ($d['language'] ?? '') === $s['qiscus_language']) {
+                $detail = $d;
+            }
+        }
+        if (! $detail) {
+            $add('error', 'Bahasa "'.$s['qiscus_language'].'" tidak ada di template ini. Bahasa yang tersedia: '.(implode(', ', array_filter($langs)) ?: '-').'.');
+
+            return ['ok' => false, 'items' => $items];
+        }
+        $add('ok', 'Bahasa "'.$s['qiscus_language'].'" tersedia.');
+
+        // status persetujuan (nilai mentah dari Qiscus)
+        if (isset($detail['approval_status'])) {
+            $st = is_scalar($detail['approval_status']) ? (string) $detail['approval_status'] : wp_json_encode($detail['approval_status']);
+            $reason = ! empty($detail['rejection_reason']) ? ' — alasan ditolak: '.$detail['rejection_reason'] : '';
+            $add($reason ? 'error' : 'info', 'Status persetujuan di Qiscus: '.$st.$reason.'. Pastikan template berstatus Approved di dashboard.');
+            if ($reason) {
+                $ok = false;
+            }
+        }
+
+        // jumlah variabel body
+        if (isset($detail['number_of_arguments'])) {
+            $n = (int) $detail['number_of_arguments'];
+            if ($n !== 4) {
+                $ok = false;
+                $add('error', 'Template punya '.$n.' variabel, plugin mengirim 4 ({{1}} nama, {{2}} no formulir, {{3}} bank, {{4}} no VA). Buat template dengan tepat 4 variabel di isi pesan.');
+            } else {
+                $add('ok', 'Jumlah variabel cocok (4).');
+            }
+        }
+
+        // header
+        $hType = strtolower((string) ($detail['header_type'] ?? ''));
+        $hContent = (string) ($detail['header_content'] ?? '');
+        if (in_array($hType, ['image', 'document', 'video'], true)) {
+            $ok = false;
+            $add('error', 'Template memakai header '.$hType.'. Plugin belum mengirim header media. Pakai template tanpa header atau header teks biasa.');
+        } elseif ($hType === 'text' && strpos($hContent, '{{') !== false) {
+            $ok = false;
+            $add('error', 'Header template berisi variabel ('.$hContent.'). Plugin hanya mengisi variabel di isi pesan. Pakai header teks tanpa variabel.');
+        }
+
+        // tombol URL dinamis
+        $buttons = isset($detail['buttons']) && is_array($detail['buttons']) ? $detail['buttons'] : [];
+        foreach ($buttons as $b) {
+            $bUrl = is_array($b) ? (string) ($b['url'] ?? '') : '';
+            if (strpos($bUrl, '{{') !== false) {
+                $ok = false;
+                $add('error', 'Template punya tombol URL dinamis ('.$bUrl.'). Plugin belum mengisi variabel tombol. Pakai URL statis.');
+            }
+        }
+
+        if (! empty($detail['content'])) {
+            $add('info', 'Isi template: '.$detail['content']);
+        }
+
+        if ($ok) {
+            $add('ok', 'Pengaturan plugin cocok dengan template. Jika Kirim Tes tetap HTTP 500, cek saldo/kredit Qiscus dan status nomor pengirim, lalu hubungi support Qiscus dengan waktu pengiriman dari Riwayat.');
+        }
+
+        return ['ok' => $ok, 'items' => $items];
+    }
+
     private static function log($provider, $phone, $formulir, $result)
     {
         $log = get_option(self::LOG_OPTION, []);

@@ -8,7 +8,7 @@
  *
  * Plugin Name:  UNIQ Form by PXA
  * Description:  Form pendaftaran siswa: simpan ke Google Sheet, kirim email & notifikasi WhatsApp (API resmi).
- * Version:      1.5.0
+ * Version:      1.5.1
  * Update URI:   https://github.com/txdvil/uniq-form
  * Author:       wira
  * Author URI:   https://wiraprojects.blogspot.com
@@ -30,7 +30,7 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
-define('UNIQ_FORM_VERSION', '1.5.0');
+define('UNIQ_FORM_VERSION', '1.5.1');
 define('UNIQ_FORM_FILE', __FILE__);
 define('UNIQ_FORM_PATH', plugin_dir_path(__FILE__));
 define('UNIQ_FORM_URL', plugin_dir_url(__FILE__));
@@ -102,6 +102,7 @@ class uniqForm
         // aksi admin lewat admin-post.php (bisa kirim file / redirect)
         add_action('admin_post_uniq_export', [$this, 'export_excel']);
         add_action('admin_post_uniq_wa_test', [$this, 'wa_test']);
+        add_action('admin_post_uniq_wa_check_template', [$this, 'wa_check_template']);
 
         add_action('admin_menu', [$this, 'add_admin_menu']);
         add_action('admin_init', [$this, 'settings']);
@@ -869,6 +870,22 @@ class uniqForm
         ], admin_url('admin.php'));
 
         wp_safe_redirect($back);
+        exit;
+    }
+
+    /**
+     * Cocokkan pengaturan Qiscus dengan template asli di Qiscus.
+     */
+    public function wa_check_template()
+    {
+        if (! current_user_can('manage_options')) {
+            wp_die('Anda tidak memiliki izin.', 403);
+        }
+        check_admin_referer('uniq_wa_check_template');
+
+        set_transient('uniq_wa_check_'.get_current_user_id(), UniqWhatsApp::qiscus_check_template(), 10 * MINUTE_IN_SECONDS);
+
+        wp_safe_redirect(add_query_arg(['page' => 'uniq_whatsapp', 'wa_check' => 1], admin_url('admin.php')));
         exit;
     }
 }
