@@ -1,0 +1,14 @@
+{
+    "name": "wira/uniq-form",
+    "description": "manage registration",
+    "authors": [
+        {
+            "name": "paxadesign",
+            "email": "info@pexadesign.com"
+        }
+    ],
+    "require": {
+        "google/apiclient": "^2.0",
+        "phpoffice/phpspreadsheet": "^3.8"
+    }
+}

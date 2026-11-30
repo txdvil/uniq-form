@@ -1,0 +1,7 @@
+# Jangan pernah commit kredensial atau data pendaftar
+credential.json
+drive.json
+*.json.bak
+images/
+build/
+.DS_Store

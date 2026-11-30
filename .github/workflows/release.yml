@@ -1,0 +1,69 @@
+name: Rilis plugin
+
+# Naikkan "Version:" di uniq-form.php lalu push ke main.
+# Jika tag v<versi> belum ada, workflow ini membuat rilis GitHub
+# beserta aset uniq-form.zip, yang dipakai situs WordPress untuk update otomatis.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Baca versi plugin
+        id: ver
+        run: |
+          VERSION=$(grep -m1 -E '^\s*\*\s*Version:' uniq-form.php | sed -E 's/.*Version:\s*//' | tr -d '[:space:]')
+          CONST=$(grep -m1 "UNIQ_FORM_VERSION'" uniq-form.php | sed -E "s/.*'UNIQ_FORM_VERSION',\s*'([^']+)'.*/\1/")
+          echo "Header: $VERSION, konstanta: $CONST"
+          if [ -z "$VERSION" ] || [ "$VERSION" != "$CONST" ]; then
+            echo "::error::Version di header ($VERSION) dan UNIQ_FORM_VERSION ($CONST) harus sama"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "Tag v$VERSION sudah ada, tidak ada rilis baru."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cek sintaks PHP
+        if: steps.ver.outputs.release == 'true'
+        run: |
+          find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+
+      - name: Buat uniq-form.zip
+        if: steps.ver.outputs.release == 'true'
+        run: |
+          mkdir -p build/uniq-form
+          rsync -a ./ build/uniq-form/ \
+            --exclude '.git' --exclude '.github' --exclude 'build' \
+            --exclude '.gitignore' --exclude 'README.md' \
+            --exclude 'credential.json' --exclude 'drive.json' --exclude 'images'
+          cd build && zip -qr uniq-form.zip uniq-form
+          ls -la uniq-form.zip
+
+      - name: Terbitkan rilis
+        if: steps.ver.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          gh release create "v$VERSION" build/uniq-form.zip \
+            --target "$GITHUB_SHA" \
+            --title "UNIQ Form $VERSION" \
+            --generate-notes
