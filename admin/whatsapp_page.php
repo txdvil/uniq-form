@@ -167,6 +167,17 @@ if (is_array($check)) {
 		<input type="submit" class="button" value="Kirim Tes">
 	</form>
 
+	<?php $lastQ = get_option('uniq_wa_last_qiscus');
+if (is_array($lastQ)) {
+    $pretty = json_decode($lastQ['request'], true);
+    $pretty = $pretty ? wp_json_encode($pretty, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) : $lastQ['request']; ?>
+		<details style="margin:1em 0">
+			<summary><strong>Permintaan terakhir ke Qiscus</strong> (<?php echo esc_html($lastQ['time'].' — HTTP '.$lastQ['http']); ?>) — salin ini jika menghubungi support Qiscus</summary>
+<textarea readonly class="large-text code" rows="18" onclick="this.select()"><?php echo esc_textarea("Waktu: {$lastQ['time']} (WIT)\nPOST {$lastQ['url']}\nHeader: Qiscus-App-Id, Qiscus-Secret-Key (disembunyikan), Content-Type: application/json\n\nBody:\n{$pretty}\n\nRespons HTTP {$lastQ['http']}:\n{$lastQ['response']}"); ?></textarea>
+		</details>
+	<?php
+} ?>
+
 	<h2>Riwayat Pengiriman (<?php echo esc_html(count($log)); ?> terakhir)</h2>
 	<table class="widefat striped">
 		<thead><tr><th>Waktu</th><th>Provider</th><th>Nomor</th><th>Formulir</th><th>Status</th><th>Keterangan</th></tr></thead>

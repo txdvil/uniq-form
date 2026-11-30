@@ -8,7 +8,7 @@
  *
  * Plugin Name:  UNIQ Form by PXA
  * Description:  Form pendaftaran siswa: simpan ke Google Sheet, kirim email & notifikasi WhatsApp (API resmi).
- * Version:      1.5.1
+ * Version:      1.5.2
  * Update URI:   https://github.com/txdvil/uniq-form
  * Author:       wira
  * Author URI:   https://wiraprojects.blogspot.com
@@ -30,7 +30,7 @@ if (! defined('ABSPATH')) {
     exit;
 }
 
-define('UNIQ_FORM_VERSION', '1.5.1');
+define('UNIQ_FORM_VERSION', '1.5.2');
 define('UNIQ_FORM_FILE', __FILE__);
 define('UNIQ_FORM_PATH', plugin_dir_path(__FILE__));
 define('UNIQ_FORM_URL', plugin_dir_url(__FILE__));

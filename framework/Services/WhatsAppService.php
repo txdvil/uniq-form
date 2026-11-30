@@ -263,6 +263,12 @@ class UniqWhatsApp
             rawurlencode($s['qiscus_channel_id'])
         );
 
+        $body = wp_json_encode([
+            'to' => ltrim($phone, '+'), // kode negara tanpa "+", contoh 62812...
+            'type' => 'template',
+            'template' => $template,
+        ]);
+
         $res = wp_remote_post($url, [
             'timeout' => 20,
             'headers' => [
@@ -270,11 +276,7 @@ class UniqWhatsApp
                 'Qiscus-Secret-Key' => $s['qiscus_secret_key'],
                 'Content-Type' => 'application/json',
             ],
-            'body' => wp_json_encode([
-                'to' => ltrim($phone, '+'), // kode negara tanpa "+", contoh 62812...
-                'type' => 'template',
-                'template' => $template,
-            ]),
+            'body' => $body,
         ]);
 
         if (is_wp_error($res)) {
@@ -283,6 +285,15 @@ class UniqWhatsApp
 
         $code = (int) wp_remote_retrieve_response_code($res);
         $raw = (string) wp_remote_retrieve_body($res);
+
+        // simpan permintaan & respons terakhir (Secret Key TIDAK disimpan) untuk dikirim ke support Qiscus
+        update_option('uniq_wa_last_qiscus', [
+            'time' => current_time('mysql'),
+            'url' => $url,
+            'request' => $body,
+            'http' => $code,
+            'response' => mb_substr($raw, 0, 2000),
+        ], false);
         $json = json_decode($raw, true);
         $json = is_array($json) ? $json : [];
 
@@ -674,10 +685,16 @@ class UniqWhatsApp
         // status persetujuan (nilai mentah dari Qiscus)
         if (isset($detail['approval_status'])) {
             $st = is_scalar($detail['approval_status']) ? (string) $detail['approval_status'] : wp_json_encode($detail['approval_status']);
-            $reason = ! empty($detail['rejection_reason']) ? ' — alasan ditolak: '.$detail['rejection_reason'] : '';
-            $add($reason ? 'error' : 'info', 'Status persetujuan di Qiscus: '.$st.$reason.'. Pastikan template berstatus Approved di dashboard.');
-            if ($reason) {
+            // Qiscus mengisi "NONE" bila tidak ada alasan penolakan
+            $rr = trim((string) ($detail['rejection_reason'] ?? ''));
+            $hasReason = $rr !== '' && ! in_array(strtoupper($rr), ['NONE', 'NULL', '-', 'N/A'], true);
+            if ($hasReason) {
                 $ok = false;
+                $add('error', 'Template ditolak (status '.$st.'): '.$rr);
+            } elseif ($st === '1') {
+                $add('ok', 'Template berstatus Approved (status 1).');
+            } else {
+                $add('info', 'Status persetujuan di Qiscus: '.$st.'. Pastikan template berstatus Approved di dashboard.');
             }
         }
 
@@ -695,6 +712,9 @@ class UniqWhatsApp
         // header
         $hType = strtolower((string) ($detail['header_type'] ?? ''));
         $hContent = (string) ($detail['header_content'] ?? '');
+        if ($hType !== '' || $hContent !== '') {
+            $add('info', 'Header template: '.($hType ?: '-').($hContent !== '' ? ' "'.$hContent.'"' : ''));
+        }
         if (in_array($hType, ['image', 'document', 'video'], true)) {
             $ok = false;
             $add('error', 'Template memakai header '.$hType.'. Plugin belum mengirim header media. Pakai template tanpa header atau header teks biasa.');
@@ -705,11 +725,13 @@ class UniqWhatsApp
 
         // tombol URL dinamis
         $buttons = isset($detail['buttons']) && is_array($detail['buttons']) ? $detail['buttons'] : [];
-        foreach ($buttons as $b) {
-            $bUrl = is_array($b) ? (string) ($b['url'] ?? '') : '';
-            if (strpos($bUrl, '{{') !== false) {
+        foreach ($buttons as $i => $b) {
+            $bJson = is_array($b) ? wp_json_encode($b) : (string) $b;
+            if (strpos($bJson, '{{') !== false) {
                 $ok = false;
-                $add('error', 'Template punya tombol URL dinamis ('.$bUrl.'). Plugin belum mengisi variabel tombol. Pakai URL statis.');
+                $add('error', 'Tombol #'.($i + 1).' berisi variabel ('.$bJson.'). Plugin belum mengisi variabel tombol. Pakai URL statis tanpa {{1}}.');
+            } else {
+                $add('info', 'Tombol #'.($i + 1).': '.$bJson);
             }
         }
 
